@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>影あわせDELUXE - SHADOW MATCH</title>
+<style>
+  :root{
+    --bg1:#2a2140; --bg2:#171226; --wall1:#f4e6c8; --wall2:#c9a86f;
+    --ink:#efe9ff; --panel:rgba(23,18,38,.86); --accent:#ffd24d; --glow:#ffe9a8;
+    --good:#6ee68a; --mid:#ffcf4d; --bad:#ff7a6b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,system-ui,sans-serif;
+    background:#100c1c; color:var(--ink); overflow:hidden;
+    display:flex; align-items:center; justify-content:center; touch-action:none;
+  }
+  #wrap{position:relative; width:100vw; height:100dvh; max-width:560px; max-height:960px;
+    background:radial-gradient(120% 90% at 50% 0%,var(--bg1),var(--bg2)); overflow:hidden;
+    box-shadow:0 0 60px rgba(0,0,0,.6)}
+  canvas{display:block; width:100%; height:100%; touch-action:none}
+
+  .overlay{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:16px; padding:30px; text-align:center;
+    background:linear-gradient(180deg,rgba(16,12,28,.72),rgba(16,12,28,.93)); backdrop-filter:blur(3px);
+    overflow-y:auto}
+  .hidden{display:none!important}
+  h1{font-size:clamp(30px,9vw,50px); letter-spacing:.06em; line-height:1.1;
+    text-shadow:0 0 24px rgba(255,210,77,.5), 0 4px 0 #7a5a1e}
+  h1 small{display:block; font-size:.34em; letter-spacing:.42em; color:var(--accent); margin-top:10px}
+  p.lead{font-size:14px; line-height:1.95; color:#e8dcff; max-width:360px}
+  .btn{border:none; cursor:pointer; font:800 19px/1 inherit; color:#3a2a08;
+    background:linear-gradient(180deg,#ffe89a,#ffc21f); padding:15px 38px; border-radius:999px;
+    box-shadow:0 6px 0 #b5851a, 0 10px 24px rgba(0,0,0,.45); transition:transform .08s, box-shadow .08s}
+  .btn:active{transform:translateY(4px); box-shadow:0 2px 0 #b5851a}
+  .btn.sub{font-size:15px; padding:11px 24px; color:#efe9ff;
+    background:rgba(255,255,255,.09); box-shadow:0 3px 0 rgba(0,0,0,.35)}
+  .btn.sub:active{transform:translateY(2px); box-shadow:0 1px 0 rgba(0,0,0,.35)}
+  .keys{font-size:12px; color:#c3b6dd; line-height:1.8}
+
+  /* HUD */
+  .hud{position:absolute; top:0; left:0; right:0; padding:12px 14px; display:flex;
+    justify-content:space-between; align-items:flex-start; pointer-events:none; gap:10px}
+  .hud .lv{font-weight:800; font-size:15px; text-shadow:0 2px 6px #000}
+  .hud .lv small{display:block; font-weight:600; font-size:11px; color:#d7c9f0; letter-spacing:.08em}
+  .meter{min-width:118px; text-align:right}
+  .meter .pct{font-size:30px; font-weight:900; line-height:1; text-shadow:0 2px 10px #000}
+  .meter .bar{height:8px; border-radius:999px; background:rgba(255,255,255,.16); overflow:hidden; margin-top:5px}
+  .meter .fill{height:100%; width:0%; background:var(--bad); transition:width .12s, background .2s}
+  .stars{font-size:14px; letter-spacing:2px; margin-top:3px; color:var(--accent)}
+
+  .tools{position:absolute; left:0; right:0; bottom:0; padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+    display:flex; gap:7px; align-items:center; justify-content:center; pointer-events:none}
+  .tools .btn.sub{pointer-events:auto}
+  .distwrap{pointer-events:auto; flex:1; min-width:0; max-width:200px; display:flex; align-items:center; gap:7px;
+    background:rgba(23,18,38,.7); padding:7px 11px; border-radius:999px; font-size:13px; color:#d7c9f0}
+  .distwrap input{flex:1; min-width:40px}
+  input[type=range]{-webkit-appearance:none; height:5px; border-radius:999px; background:rgba(255,255,255,.25)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:20px; height:20px; border-radius:50%;
+    background:var(--glow); box-shadow:0 0 12px var(--accent); cursor:pointer}
+
+  .toast{position:absolute; left:50%; top:64px; transform:translateX(-50%) translateY(-14px);
+    background:var(--panel); border:1px solid rgba(255,210,77,.4); color:var(--accent);
+    padding:9px 18px; border-radius:12px; font-weight:800; font-size:13px; opacity:0; transition:.35s;
+    pointer-events:none; white-space:nowrap; z-index:5}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+
+  /* level grid */
+  .grid{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; width:100%; max-width:360px}
+  .cell{aspect-ratio:1; border-radius:14px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer;
+    font-weight:800; font-size:17px; color:#fff; transition:transform .08s}
+  .cell:active{transform:scale(.94)}
+  .cell.locked{opacity:.32; cursor:default}
+  .cell .cs{font-size:10px; letter-spacing:1px; color:var(--accent); height:12px}
+  .cell.done{background:linear-gradient(180deg,rgba(255,210,77,.18),rgba(255,210,77,.05)); border-color:rgba(255,210,77,.5)}
+  .row{display:flex; gap:10px; flex-wrap:wrap; justify-content:center}
+  .ach{display:flex; gap:10px; align-items:flex-start; text-align:left; width:100%; max-width:400px;
+    background:rgba(255,255,255,.05); padding:10px 12px; border-radius:12px; font-size:12px}
+  .ach.locked{opacity:.4}
+  .ach .ic{font-size:22px}
+  .ach b{display:block; font-size:13px; margin-bottom:2px}
+  .muted{color:#b7a9d3; font-size:12px; line-height:1.8}
+  .close{position:absolute; top:14px; right:16px; font-size:26px; cursor:pointer; color:#cbbde4; pointer-events:auto}
+  .win-stars{font-size:40px; letter-spacing:8px; color:var(--accent); text-shadow:0 0 20px rgba(255,210,77,.6)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div class="hud hidden" id="hud">
+    <div class="lv"><span id="lvName">Lv 1</span><small id="lvChap">CHAPTER</small></div>
+    <div class="meter">
+      <div class="pct"><span id="pct">0</span>%</div>
+      <div class="bar"><div class="fill" id="fill"></div></div>
+      <div class="stars" id="hudStars"></div>
+    </div>
+  </div>
+
+  <div class="tools hidden" id="tools">
+    <button class="btn sub" id="menuBtn">☰</button>
+    <div class="distwrap" id="distwrap">☀️<input type="range" id="dist" min="0" max="100" value="55"></div>
+    <div class="distwrap" id="rollwrap">🔄<input type="range" id="roll" min="-100" max="100" value="0"></div>
+    <button class="btn sub" id="resetBtn">↺</button>
+    <button class="btn sub" id="hintBtn">💡</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- Title -->
+  <div class="overlay" id="titleScreen">
+    <h1>影あわせ<small>SHADOW&nbsp;MATCH</small></h1>
+    <p class="lead">ライト☀️をドラッグして動かし、<br>浮かぶ物体の<b>影</b>を、壁のシルエットに<br>ぴったり重ねよう。</p>
+    <button class="btn" id="playBtn">はじめる</button>
+    <div class="row">
+      <button class="btn sub" id="lvselBtn">ステージ選択</button>
+      <button class="btn sub" id="achBtn">実績</button>
+      <button class="btn sub" id="logBtn">更新履歴</button>
+    </div>
+    <div class="keys">ドラッグ=ライト移動 ／ 物体をドラッグ=回転 ／ スライダー or ホイール=ライトの距離</div>
+  </div>
+
+  <!-- Level select -->
+  <div class="overlay hidden" id="lvScreen">
+    <span class="close" data-close="lvScreen">×</span>
+    <h1 style="font-size:26px">ステージ選択</h1>
+    <div class="grid" id="lvGrid"></div>
+    <div class="muted" id="lvSummary"></div>
+    <button class="btn sub" data-close="lvScreen">もどる</button>
+  </div>
+
+  <!-- Achievements -->
+  <div class="overlay hidden" id="achScreen">
+    <span class="close" data-close="achScreen">×</span>
+    <h1 style="font-size:26px">実績 <span id="achCount" style="font-size:15px;color:var(--accent)"></span></h1>
+    <div id="achList" style="width:100%;display:flex;flex-direction:column;gap:8px;align-items:center"></div>
+    <button class="btn sub" data-close="achScreen">もどる</button>
+  </div>
+
+  <!-- Changelog -->
+  <div class="overlay hidden" id="logScreen">
+    <span class="close" data-close="logScreen">×</span>
+    <h1 style="font-size:26px">更新履歴</h1>
+    <div id="logList" class="muted" style="max-width:400px;text-align:left"></div>
+    <button class="btn sub" data-close="logScreen">もどる</button>
+  </div>
+
+  <!-- Win -->
+  <div class="overlay hidden" id="winScreen">
+    <h1 id="winTitle" style="font-size:34px">きれいに一致！</h1>
+    <div class="win-stars" id="winStars">★★★</div>
+    <div class="muted">一致度 <b id="winPct" style="color:var(--accent);font-size:20px">0</b>% ／ タイム <b id="winTime" style="color:var(--accent)">0.0</b>s</div>
+    <div class="row">
+      <button class="btn" id="nextBtn">次のステージ</button>
+      <button class="btn sub" id="againBtn">やり直す</button>
+    </div>
+    <button class="btn sub" id="toMenuBtn">メニューへ</button>
+  </div>
+</div>
+
+<script>
+/* ============================ 影あわせDELUXE ============================ */
+const CHANGELOG = [
+  ["v1.0.0", "初版。全16ステージ＋エンドレス、実績20種、3段階の星評価。"],
+];
+
+const ACHS = [
+  ["first","🌓","はじめての影","Lv1をクリアした"],
+  ["ch1","🟡","入門突破","チャプター1(基本)を全クリア"],
+  ["ch2","🔄","回転の達人","チャプター2(回転)を全クリア"],
+  ["ch3","🔦","遠近を制す","チャプター3(遠近)を全クリア"],
+  ["ch4","🧩","複合形状","チャプター4(複合)を全クリア"],
+  ["allclear","🏁","全ステージ制覇","16ステージすべてクリア"],
+  ["perfect","💎","完璧主義","一致度99%以上を達成"],
+  ["star3x1","⭐","三ツ星デビュー","いずれかで★3"],
+  ["star3all","🌟","オール三ツ星","全ステージで★3"],
+  ["fast","⚡","電光石火","1ステージを15秒以内にクリア"],
+  ["nohint","🚫","ノーヒント","ヒントを使わず★3クリア"],
+  ["nozoom","🎯","距離いじらず","ライト距離を触らず★3クリア"],
+  ["spin","🌀","ぐるぐる","1ステージで物体を3回転以上させた"],
+  ["endless5","🔥","エンドレス5連","エンドレスで5連続クリア"],
+  ["endless15","👑","エンドレス15連","エンドレスで15連続クリア"],
+  ["retry10","🛠️","粘り強い","同じステージを10回やり直した"],
+  ["quick3","🏃","スピードラン","3ステージ連続で30秒以内クリア"],
+  ["night","🌙","夜ふかし影絵師","0〜4時にプレイ"],
+  ["allperfectch","✨","無傷の章","ある章を全ステージ★3でクリア"],
+  ["master","🎓","影あわせマスター","実績を18個解除"],
+];
+
+/* ---- 3D helpers ---- */
+const V=(x,y,z)=>({x,y,z});
+function rotX(p,a){const c=Math.cos(a),s=Math.sin(a);return V(p.x,p.y*c-p.z*s,p.y*s+p.z*c);}
+function rotY(p,a){const c=Math.cos(a),s=Math.sin(a);return V(p.x*c+p.z*s,p.y,-p.x*s+p.z*c);}
+function rotZ(p,a){const c=Math.cos(a),s=Math.sin(a);return V(p.x*c-p.y*s,p.x*s+p.y*c,p.z);}
+function sub(a,b){return V(a.x-b.x,a.y-b.y,a.z-b.z);}
+function cross(a,b){return V(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x);}
+function norm(a){const l=Math.hypot(a.x,a.y,a.z)||1;return V(a.x/l,a.y/l,a.z/l);}
+function dot(a,b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+
+function box(cx,cy,cz,w,h,d){
+  const x0=cx-w/2,x1=cx+w/2,y0=cy-h/2,y1=cy+h/2,z0=cz-d/2,z1=cz+d/2;
+  const p=[V(x0,y0,z0),V(x1,y0,z0),V(x1,y1,z0),V(x0,y1,z0),V(x0,y0,z1),V(x1,y0,z1),V(x1,y1,z1),V(x0,y1,z1)];
+  const f=[[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]];
+  const tris=[];
+  for(const q of f){ tris.push([p[q[0]],p[q[1]],p[q[2]]]); tris.push([p[q[0]],p[q[2]],p[q[3]]]); }
+  return tris;
+}
+function pyramid(cx,cy,cz,w,h,d){
+  const x0=cx-w/2,x1=cx+w/2,z0=cz-d/2,z1=cz+d/2,y0=cy-h/2,ap=V(cx,cy+h/2,cz);
+  const b=[V(x0,y0,z0),V(x1,y0,z0),V(x1,y0,z1),V(x0,y0,z1)];
+  return [[b[0],b[1],b[2]],[b[0],b[2],b[3]],[b[0],ap,b[1]],[b[1],ap,b[2]],[b[2],ap,b[3]],[b[3],ap,b[0]]];
+}
+const merge=(...gs)=>gs.flat();
+
+const SHAPES = {
+  bar:      ()=>box(0,0,0,3.4,1,1),
+  cube:     ()=>box(0,0,0,2,2,2),
+  Lshape:   ()=>merge(box(-0.4,0,0,1.2,3,1.2), box(0.9,-0.9,0,2.6,1.2,1.2)),
+  Tshape:   ()=>merge(box(0,0.8,0,3.2,1.1,1.1), box(0,-0.8,0,1.1,2.4,1.1)),
+  plus:     ()=>merge(box(0,0,0,3.2,1.1,1.1), box(0,0,0,1.1,3.2,1.1)),
+  stairs:   ()=>merge(box(-1,-1,0,1.3,1.3,1.6), box(0,-0.35,0,1.3,1.3,1.6), box(1,0.35,0,1.3,1.3,1.6)),
+  chair:    ()=>merge(box(0,-0.2,0,2,0.5,2), box(0,1,-0.75,2,2.6,0.5)),
+  arch:     ()=>merge(box(-1.2,0,0,0.9,3,1.2), box(1.2,0,0,0.9,3,1.2), box(0,1.4,0,3.3,0.9,1.2)),
+  pinwheel: ()=>merge(box(0.9,0,0,1.9,0.7,0.9), box(-0.9,0,0,1.9,0.7,0.9), box(0,0.9,0.3,0.7,1.9,0.9), box(0,-0.9,-0.3,0.7,1.9,0.9)),
+  frame:    ()=>merge(box(0,1.3,0,3,0.7,1), box(0,-1.3,0,3,0.7,1), box(-1.15,0,0,0.7,2.9,1), box(1.15,0,0,0.7,2.9,1)),
+  house:    ()=>merge(box(0,-0.6,0,2.4,2,2.4), pyramid(0,0.7,0,3,1.6,3)),
+  pyr:      ()=>pyramid(0,0,0,3,3,3),
+  zig:      ()=>merge(box(-1.1,0.9,0,1.4,1.2,1.2), box(0,0,0,1.4,1.2,1.2), box(1.1,-0.9,0,1.4,1.2,1.2)),
+  spread:   ()=>merge(box(0,-1.1,0,1,1.4,1), box(-1.1,0.4,0.6,1,2.2,1), box(1.1,0.4,-0.6,1,2.2,1)),
+  hook:     ()=>merge(box(0,1,0,1.1,2.6,1.1), box(0.9,-0.5,0,2.4,1.1,1.1), box(1.9,0.1,0,1.1,1.6,1.1)),
+};
+
+/* ---- levels ---- */
+// dof: which controls are free. If locked, held at solution value.
+function L(name,chap,shape,z,dof,sol,par){return {name,chap,shape,z,dof,sol,par};}
+const LEVELS = [
+  L("Lv 1","基本","bar",     3.2,{x:1,y:1,z:0,yaw:0,pitch:0,roll:0}, {lx:2.5,ly:1.8,lz:9, yaw:0.0,pitch:0.0,roll:0.0}, 20),
+  L("Lv 2","基本","Lshape",  3.2,{x:1,y:1,z:0,yaw:0,pitch:0,roll:0}, {lx:-3.2,ly:2.6,lz:9, yaw:0.0,pitch:0.0,roll:0.0}, 22),
+  L("Lv 3","基本","Tshape",  3.2,{x:1,y:1,z:0,yaw:0,pitch:0,roll:0}, {lx:3.5,ly:-2.4,lz:8.5, yaw:0.0,pitch:0.0,roll:0.0}, 24),
+  L("Lv 4","基本","stairs",  3.2,{x:1,y:1,z:0,yaw:0,pitch:0,roll:0}, {lx:-4.0,ly:-1.6,lz:8, yaw:0.0,pitch:0.0,roll:0.0}, 26),
+  L("Lv 5","回転","chair",   3.4,{x:1,y:1,z:0,yaw:1,pitch:0,roll:0}, {lx:1.5,ly:2.0,lz:9.5, yaw:-0.9,pitch:0.0,roll:0.0}, 30),
+  L("Lv 6","回転","Lshape",  3.4,{x:1,y:1,z:0,yaw:1,pitch:1,roll:0}, {lx:-2.4,ly:1.4,lz:9, yaw:1.2,pitch:0.5,roll:0.0}, 34),
+  L("Lv 7","回転","pinwheel",3.4,{x:1,y:1,z:0,yaw:1,pitch:1,roll:0}, {lx:2.8,ly:-2.0,lz:9, yaw:0.7,pitch:-0.6,roll:0.0}, 36),
+  L("Lv 8","回転","zig",     3.4,{x:1,y:1,z:0,yaw:1,pitch:1,roll:1}, {lx:-1.8,ly:2.4,lz:9, yaw:-1.1,pitch:0.4,roll:0.5}, 40),
+  L("Lv 9","遠近","frame",   2.6,{x:1,y:1,z:1,yaw:0,pitch:0,roll:0}, {lx:2.0,ly:1.6,lz:6.2, yaw:0.0,pitch:0.0,roll:0.0}, 32),
+  L("Lv 10","遠近","plus",   2.4,{x:1,y:1,z:1,yaw:0,pitch:0,roll:0}, {lx:-3.0,ly:-2.2,lz:5.6, yaw:0.0,pitch:0.0,roll:0.0}, 34),
+  L("Lv 11","遠近","arch",   2.5,{x:1,y:1,z:1,yaw:1,pitch:0,roll:0}, {lx:3.4,ly:2.0,lz:6.0, yaw:0.6,pitch:0.0,roll:0.0}, 38),
+  L("Lv 12","遠近","spread", 2.6,{x:1,y:1,z:1,yaw:1,pitch:1,roll:0}, {lx:-2.0,ly:1.2,lz:5.8, yaw:0.9,pitch:-0.5,roll:0.0}, 42),
+  L("Lv 13","複合","house",  3.0,{x:1,y:1,z:1,yaw:1,pitch:1,roll:0}, {lx:2.6,ly:2.6,lz:7.5, yaw:0.5,pitch:0.3,roll:0.0}, 44),
+  L("Lv 14","複合","hook",   3.0,{x:1,y:1,z:1,yaw:1,pitch:1,roll:1}, {lx:-2.8,ly:-1.4,lz:7.0, yaw:1.3,pitch:0.5,roll:0.6}, 48),
+  L("Lv 15","複合","pinwheel",3.0,{x:1,y:1,z:1,yaw:1,pitch:1,roll:1}, {lx:3.0,ly:1.0,lz:6.4, yaw:-0.8,pitch:0.9,roll:1.0}, 50),
+  L("Lv 16","複合","zig",    3.0,{x:1,y:1,z:1,yaw:1,pitch:1,roll:1}, {lx:-1.4,ly:2.8,lz:6.0, yaw:1.6,pitch:-0.7,roll:0.9}, 55),
+];
+const CHAPS = ["基本","回転","遠近","複合"];
+
+/* ---- state / storage ---- */
+const SKEY="shadowmatch_v1";
+let save = load();
+function load(){
+  try{ return Object.assign({levels:{},ach:{},unlocked:1,sound:true}, JSON.parse(localStorage.getItem(SKEY)||"{}")); }
+  catch(e){ return {levels:{},ach:{},unlocked:1,sound:true}; }
+}
+function persist(){ try{ localStorage.setItem(SKEY, JSON.stringify(save)); }catch(e){} }
+
+/* ---- audio ---- */
+let AC=null;
+function ac(){ if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){} } return AC; }
+function beep(freq,dur=0.12,type="sine",vol=0.15){
+  if(!save.sound) return; const a=ac(); if(!a) return;
+  const o=a.createOscillator(), g=a.createGain();
+  o.type=type; o.frequency.value=freq; o.connect(g); g.connect(a.destination);
+  g.gain.setValueAtTime(vol,a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001,a.currentTime+dur);
+  o.start(); o.stop(a.currentTime+dur);
+}
+function fanfare(){ [523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,0.22,"triangle",0.16),i*90)); }
+
+/* ---- canvas ---- */
+const cv=document.getElementById("game"), ctx=cv.getContext("2d");
+let W=0,Hh=0,DPR=1;
+function resize(){
+  DPR=Math.min(devicePixelRatio||1,2);
+  const r=cv.getBoundingClientRect(); W=r.width; Hh=r.height;
+  cv.width=W*DPR; cv.height=Hh*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener("resize",resize);
+function wallS(){ return Math.min(W*0.94, Hh*0.68, 620); }
+
+/* mask canvas for matching */
+const MS=160;
+const mcv=document.createElement("canvas"); mcv.width=MS; mcv.height=MS;
+const mctx=mcv.getContext("2d",{willReadFrequently:true});
+// world wall window mapped to mask & screen: x,y in [-WIN,WIN]
+const WIN=7.2;
+
+/* ---- game state ---- */
+let mode="menu";          // menu | play
+let endless=false, streak=0, quickStreak=0, quickPrev=0;
+let cur=null;             // current level object (or generated)
+let li=0;                 // level index (-1 = endless)
+let light={x:0,y:2,z:9};
+let obj={yaw:0,pitch:0,roll:0,z:3};
+let targetMask=null;      // Uint8Array
+let matchPct=0, dirty=true, startT=0, retries=0, usedHint=false, usedZoom=false, spinAcc=0, won=false;
+let t0=performance.now();
+
+/* ---- projection ---- */
+function shadowPoint(p){
+  // ray from light through p onto wall z=0
+  const dz = light.z - p.z;
+  const t = light.z / (dz<0.35?0.35:dz);
+  return { x: light.x + t*(p.x-light.x), y: light.y + t*(p.y-light.y) };
+}
+function worldTris(){
+  const base = SHAPES[cur.shape]();
+  const out=[];
+  for(const tri of base){
+    const w = tri.map(p=>{
+      let q=rotZ(rotX(rotY(p,obj.yaw),obj.pitch),obj.roll);
+      q=V(q.x,q.y,q.z+obj.z);
+      return q;
+    });
+    out.push(w);
+  }
+  return out;
+}
+function m2s(mx,my){ // mask/world-wall coord -> screen
+  const s = wallS();
+  return { x: W/2 + (mx/WIN)*s/2, y: Hh/2 - (my/WIN)*s/2 };
+}
+function w2m(x,y){ return { x:(x/WIN)*(MS/2)+MS/2, y:MS/2-(y/WIN)*(MS/2) }; }
+
+/* ---- matching ---- */
+function renderShadowMask(target, into){
+  into.clearRect(0,0,MS,MS);
+  into.fillStyle="#fff";
+  const savedL={...light}, savedO={...obj};
+  if(target){
+    const s=cur.sol;
+    light.x=s.lx; light.y=s.ly; light.z=s.lz;
+    obj.yaw=s.yaw; obj.pitch=s.pitch; obj.roll=s.roll;
+  }
+  for(const tri of worldTris()){
+    const p0=shadowPoint(tri[0]),p1=shadowPoint(tri[1]),p2=shadowPoint(tri[2]);
+    const m0=w2m(p0.x,p0.y),m1=w2m(p1.x,p1.y),m2=w2m(p2.x,p2.y);
+    into.beginPath(); into.moveTo(m0.x,m0.y); into.lineTo(m1.x,m1.y); into.lineTo(m2.x,m2.y); into.closePath(); into.fill();
+  }
+  if(target){ Object.assign(light,savedL); Object.assign(obj,savedO); }
+}
+function buildTarget(){
+  renderShadowMask(true, mctx);
+  const d=mctx.getImageData(0,0,MS,MS).data;
+  targetMask=new Uint8Array(MS*MS);
+  for(let i=0;i<MS*MS;i++) targetMask[i]= d[i*4+3]>40 ? 1:0;
+}
+function computeMatch(){
+  renderShadowMask(false, mctx);
+  const d=mctx.getImageData(0,0,MS,MS).data;
+  let inter=0,uni=0;
+  for(let i=0;i<MS*MS;i++){
+    const c = d[i*4+3]>40?1:0, tt=targetMask[i];
+    if(c|tt) uni++;
+    if(c&tt) inter++;
+  }
+  matchPct = uni? (inter/uni*100) : 0;
+}
+
+/* ---- drawing the scene ---- */
+function drawScene(){
+  ctx.clearRect(0,0,W,Hh);
+  // wall panel
+  const s=wallS();
+  const wx=W/2-s/2, wy=Hh/2-s/2;
+  const g=ctx.createLinearGradient(wx,wy,wx,wy+s);
+  g.addColorStop(0,"#f6ead0"); g.addColorStop(1,"#d8bb85");
+  ctx.fillStyle=g; roundRect(wx,wy,s,s,18); ctx.fill();
+  // wall inner vignette
+  const rg=ctx.createRadialGradient(W/2,Hh/2,s*0.2,W/2,Hh/2,s*0.75);
+  rg.addColorStop(0,"rgba(0,0,0,0)"); rg.addColorStop(1,"rgba(60,30,10,0.28)");
+  ctx.fillStyle=rg; roundRect(wx,wy,s,s,18); ctx.fill();
+  ctx.save(); roundRect(wx,wy,s,s,18); ctx.clip();
+
+  // target silhouette — the ghost you must cover
+  const near = matchPct>=88;
+  drawTargetFill(0.42, near ? "rgb(74,140,124)" : "rgb(74,110,150)");
+
+  // current shadow (warm)
+  const [sc0,sx,sy,sw,sh]=paintSilhouette(false, "rgb(34,20,12)");
+  ctx.save(); ctx.globalAlpha=0.55; ctx.drawImage(sc0,sx,sy,sw,sh); ctx.restore();
+
+  ctx.restore(); // unclip
+
+  // the floating object (3D)
+  drawObject();
+  // the light
+  drawLight();
+}
+function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function drawCurrentShadow(fill){
+  ctx.fillStyle=fill;
+  for(const tri of worldTris()){
+    const p0=shadowPoint(tri[0]),p1=shadowPoint(tri[1]),p2=shadowPoint(tri[2]);
+    const a=m2s(p0.x,p0.y),b=m2s(p1.x,p1.y),c=m2s(p2.x,p2.y);
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.lineTo(c.x,c.y); ctx.closePath(); ctx.fill();
+  }
+}
+function drawMaskShape(mask,fill){
+  // draw mask pixels scaled to screen (coarse) — used for target ghost
+  const s=wallS(), px=s/MS;
+  const wx=W/2-s/2, wy=Hh/2-s/2;
+  ctx.fillStyle=fill;
+  for(let y=0;y<MS;y++){ let run=0;
+    for(let x=0;x<=MS;x++){
+      const on = x<MS && mask[y*MS+x];
+      if(on) run++;
+      else if(run){ ctx.fillRect(wx+(x-run)*px, wy+y*px, run*px+0.5, px+0.5); run=0; }
+    }
+  }
+}
+// flat silhouette layer (avoids seams from overlapping translucent triangles)
+const SL=340;
+const slcv=document.createElement("canvas"); slcv.width=SL; slcv.height=SL;
+const slctx=slcv.getContext("2d");
+function sl2(x,y){ return { x:(x/WIN)*(SL/2)+SL/2, y:SL/2-(y/WIN)*(SL/2) }; }
+function paintSilhouette(useSolution, color){
+  slctx.clearRect(0,0,SL,SL);
+  slctx.fillStyle=color; slctx.strokeStyle=color; slctx.lineWidth=2; slctx.lineJoin="round";
+  const savedL={...light}, savedO={...obj};
+  if(useSolution){ const s=cur.sol;
+    light.x=s.lx;light.y=s.ly;light.z=s.lz; obj.yaw=s.yaw;obj.pitch=s.pitch;obj.roll=s.roll; }
+  for(const tri of worldTris()){
+    const p0=shadowPoint(tri[0]),p1=shadowPoint(tri[1]),p2=shadowPoint(tri[2]);
+    const a=sl2(p0.x,p0.y),b=sl2(p1.x,p1.y),c=sl2(p2.x,p2.y);
+    slctx.beginPath(); slctx.moveTo(a.x,a.y); slctx.lineTo(b.x,b.y); slctx.lineTo(c.x,c.y); slctx.closePath(); slctx.fill(); slctx.stroke();
+  }
+  if(useSolution){ Object.assign(light,savedL); Object.assign(obj,savedO); }
+  const s=wallS();
+  return [slcv, W/2-s/2, Hh/2-s/2, s, s];
+}
+function drawTargetFill(alpha, tint){
+  const [c,x,y,w,h]=paintSilhouette(true, tint);
+  ctx.save(); ctx.globalAlpha=alpha; ctx.drawImage(c,x,y,w,h); ctx.restore();
+}
+
+function objAnchor(){ return { x: W/2, y: Hh/2 }; }
+// object drawn head-on, same centre as the wall; mild scale-up for "closer to viewer"
+function proj3(p){
+  const s = wallS();
+  const k = s*0.097;                 // shape units -> px
+  const depth = 1 + (p.z-3)*0.02;
+  return { x: W/2 + p.x*k*depth, y: Hh/2 - p.y*k*depth };
+}
+function drawObject(){
+  const a=objAnchor();
+  // little pedestal glow so the player reads it as "the real object"
+  ctx.save();
+  const pg=ctx.createRadialGradient(a.x,a.y,4,a.x,a.y,90);
+  pg.addColorStop(0,"rgba(255,255,255,0.10)"); pg.addColorStop(1,"rgba(255,255,255,0)");
+  ctx.fillStyle=pg; ctx.beginPath(); ctx.arc(a.x,a.y,90,0,7); ctx.fill();
+  ctx.restore();
+
+  const tris=[];
+  for(const tri of worldTris()){
+    const zc=(tri[0].z+tri[1].z+tri[2].z)/3;
+    let n=norm(cross(sub(tri[1],tri[0]),sub(tri[2],tri[0])));
+    if(n.z<0) n={x:-n.x,y:-n.y,z:-n.z};   // face the viewer (drop true backfaces via z-sort overdraw)
+    tris.push({tri,zc,n});
+  }
+  tris.sort((a,b)=>a.zc-b.zc);
+  const Ldir=norm(sub(light,{x:0,y:0,z:obj.z}));
+  ctx.save(); ctx.globalAlpha=0.8;
+  for(const o of tris){
+    const s0=proj3(o.tri[0]),s1=proj3(o.tri[1]),s2=proj3(o.tri[2]);
+    let lit=dot(o.n,Ldir); lit=Math.max(0,Math.min(1,Math.abs(lit)*0.75+0.3));
+    const r=78+lit*150, gg=60+lit*120, bb=138+lit*112;
+    ctx.fillStyle=`rgb(${r|0},${Math.min(255,gg)|0},${Math.min(255,bb)|0})`;
+    ctx.beginPath(); ctx.moveTo(s0.x,s0.y); ctx.lineTo(s1.x,s1.y); ctx.lineTo(s2.x,s2.y); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawLight(){
+  const p=m2s(light.x,light.y);
+  const rad = 60 * (9/Math.max(4,light.z)) ;
+  const rg=ctx.createRadialGradient(p.x,p.y,2,p.x,p.y,rad);
+  rg.addColorStop(0,"rgba(255,240,190,0.95)"); rg.addColorStop(0.3,"rgba(255,220,120,0.45)"); rg.addColorStop(1,"rgba(255,210,90,0)");
+  ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(p.x,p.y,rad,0,7); ctx.fill();
+  ctx.fillStyle="#fff7dd"; ctx.beginPath(); ctx.arc(p.x,p.y,11,0,7); ctx.fill();
+  ctx.fillStyle="#ffcf4d"; ctx.beginPath(); ctx.arc(p.x,p.y,6,0,7); ctx.fill();
+  // rays
+  ctx.strokeStyle="rgba(255,225,150,0.5)"; ctx.lineWidth=2;
+  for(let i=0;i<8;i++){ const a=i/8*Math.PI*2 + (performance.now()/2000);
+    ctx.beginPath(); ctx.moveTo(p.x+Math.cos(a)*15,p.y+Math.sin(a)*15); ctx.lineTo(p.x+Math.cos(a)*23,p.y+Math.sin(a)*23); ctx.stroke(); }
+}
+
+/* ---- input ---- */
+let drag=null; // {type:'light'|'obj', px,py, base}
+function pointerAt(e){
+  const r=cv.getBoundingClientRect();
+  const t=e.touches?e.touches[0]:e;
+  return {x:t.clientX-r.left, y:t.clientY-r.top};
+}
+function objScreenRadius(){ return Math.min(W,Hh)*0.16; }
+function onDown(e){
+  if(mode!=="play"||won) return;
+  ac(); const p=pointerAt(e);
+  const oc=objAnchor();
+  const dl=Math.hypot(p.x-m2s(light.x,light.y).x, p.y-m2s(light.x,light.y).y);
+  const doo=Math.hypot(p.x-oc.x,p.y-oc.y);
+  const canRot = cur.dof.yaw||cur.dof.pitch||cur.dof.roll;
+  if(canRot && doo<objScreenRadius() && doo<dl*1.4){
+    drag={type:'obj',px:p.x,py:p.y,yaw:obj.yaw,pitch:obj.pitch,roll:obj.roll};
+  } else {
+    drag={type:'light',px:p.x,py:p.y,lx:light.x,ly:light.y};
+  }
+  e.preventDefault();
+}
+function onMove(e){
+  if(!drag) return;
+  const p=pointerAt(e);
+  const s=wallS();
+  if(drag.type==='light'){
+    const nx=drag.lx + (p.x-drag.px)/(s/2)*WIN;
+    const ny=drag.ly - (p.y-drag.py)/(s/2)*WIN;
+    if(cur.dof.x) light.x=Math.max(-13,Math.min(13,nx));
+    if(cur.dof.y) light.y=Math.max(-13,Math.min(13,ny));
+  } else {
+    const dx=(p.x-drag.px)/120, dy=(p.y-drag.py)/120;
+    if(cur.dof.yaw){ const nv=drag.yaw+dx; spinAcc+=Math.abs(nv-obj.yaw); obj.yaw=nv; }
+    if(cur.dof.pitch) obj.pitch=drag.pitch+dy;
+    else if(cur.dof.roll) obj.roll=drag.roll+dy;   // no pitch -> vertical drag = roll
+  }
+  dirty=true; e.preventDefault();
+}
+function onUp(){ drag=null; }
+cv.addEventListener("mousedown",onDown); addEventListener("mousemove",onMove); addEventListener("mouseup",onUp);
+cv.addEventListener("touchstart",onDown,{passive:false}); cv.addEventListener("touchmove",onMove,{passive:false}); addEventListener("touchend",onUp);
+cv.addEventListener("wheel",e=>{
+  if(mode!=="play"||!cur.dof.z) return;
+  light.z=Math.max(4.5,Math.min(15, light.z + (e.deltaY>0?0.4:-0.4)));
+  document.getElementById("dist").value = (15-light.z)/(15-4.5)*100;
+  usedZoom=true; dirty=true; e.preventDefault();
+},{passive:false});
+
+const distEl=document.getElementById("dist");
+distEl.addEventListener("input",()=>{
+  if(!cur||!cur.dof.z) return;
+  light.z = 15 - distEl.value/100*(15-4.5);
+  usedZoom=true; dirty=true;
+});
+const rollEl=document.getElementById("roll");
+rollEl.addEventListener("input",()=>{
+  if(!cur||!cur.dof.roll) return;
+  obj.roll = rollEl.value/100*Math.PI;
+  dirty=true;
+});
+
+/* roll control for roll-enabled levels: long-press rotate? simpler — add a second slider only when needed via keyboard Q/E */
+addEventListener("keydown",e=>{
+  if(mode!=="play"||!cur) return;
+  if((e.key==="q"||e.key==="e")&&cur.dof.roll){
+    obj.roll += (e.key==="e"?0.08:-0.08);
+    rollEl.value = obj.roll/Math.PI*100; dirty=true;
+  }
+  if(e.key==="r") resetLevel();
+});
+
+/* ---- flow ---- */
+function startLevel(idx){
+  li=idx; endless=(idx<0);
+  cur = endless ? genEndless() : JSON.parse(JSON.stringify(LEVELS[idx]));
+  const s=cur.sol;
+  // init controls: locked dofs sit at solution; free dofs start neutral-ish
+  light.x = cur.dof.x ? 0 : s.lx;
+  light.y = cur.dof.y ? 3 : s.ly;
+  light.z = cur.dof.z ? 9 : s.lz;
+  obj.z = cur.z;
+  obj.yaw = cur.dof.yaw ? 0 : s.yaw;
+  obj.pitch = cur.dof.pitch ? 0 : s.pitch;
+  obj.roll = cur.dof.roll ? 0 : s.roll;
+  buildTarget();
+  matchPct=0; dirty=true; won=false; retries=0; usedHint=false; usedZoom=false; spinAcc=0;
+  startT=performance.now();
+  document.getElementById("dist").value = cur.dof.z ? 55 : 50;
+  document.getElementById("roll").value = 0;
+  mode="play";
+  show("hud",true); show("tools",true);
+  hideAll();
+  document.getElementById("lvName").textContent = endless ? ("エンドレス "+(streak+1)) : cur.name;
+  document.getElementById("lvChap").textContent = endless ? "ENDLESS" : cur.chap.toUpperCase();
+  document.getElementById("distwrap").style.display = cur.dof.z ? "flex":"none";
+  document.getElementById("rollwrap").style.display = cur.dof.roll ? "flex":"none";
+  unlock("night", ()=>{ const h=new Date().getHours(); return h>=0&&h<4; });
+}
+function resetLevel(){
+  retries++;
+  const s=cur.sol;
+  light.x=cur.dof.x?0:s.lx; light.y=cur.dof.y?3:s.ly; light.z=cur.dof.z?9:s.lz;
+  obj.yaw=cur.dof.yaw?0:s.yaw; obj.pitch=cur.dof.pitch?0:s.pitch; obj.roll=cur.dof.roll?0:s.roll;
+  dirty=true;
+  if(retries>=10) unlock("retry10");
+  beep(300,0.08,"square",0.1);
+}
+function genEndless(){
+  const keys=Object.keys(SHAPES);
+  const sh=keys[Math.floor(Math.random()*keys.length)];
+  const rr=(a,b)=>a+Math.random()*(b-a);
+  const hard=Math.min(1, streak/12);
+  return {
+    name:"ENDLESS", chap:"ENDLESS", shape:sh, z:rr(2.6,3.4),
+    dof:{x:1,y:1,z:Math.random()<0.4+hard*0.4?1:0,yaw:1,pitch:Math.random()<0.3+hard*0.5?1:0,roll:Math.random()<hard*0.5?1:0},
+    sol:{lx:rr(-4,4),ly:rr(-3,3),lz:rr(5.5,10),yaw:rr(-1.6,1.6),pitch:rr(-0.8,0.8),roll:rr(-1,1)},
+    par:30
+  };
+}
+function checkWin(){
+  if(won||matchPct<88) return;
+  won=true;
+  const time=(performance.now()-startT)/1000;
+  const stars = matchPct>=98?3 : matchPct>=94?2 : 1;
+  beep(660,0.1,"triangle"); fanfare();
+
+  if(matchPct>=99) unlock("perfect");
+  if(stars===3) unlock("star3x1");
+  if(time<=15) unlock("fast");
+  if(stars===3 && !usedHint) unlock("nohint");
+  if(stars===3 && !usedZoom && cur.dof.z) unlock("nozoom");
+  if(spinAcc>=Math.PI*6) unlock("spin");
+
+  if(!endless){
+    const rec = save.levels[li] || {best:0,stars:0,time:1e9};
+    rec.best=Math.max(rec.best,matchPct); rec.stars=Math.max(rec.stars,stars);
+    rec.time=Math.min(rec.time,time);
+    save.levels[li]=rec;
+    if(li+1>save.unlocked && li+1<LEVELS.length) save.unlocked=li+1;
+    if(li+1>=save.unlocked) save.unlocked=Math.min(LEVELS.length, li+1);
+    if(li===0) unlock("first");
+    // quick streak
+    if(time<=30){ if(quickPrev===li-1){ quickStreak++; } else quickStreak=1; quickPrev=li; if(quickStreak>=3) unlock("quick3"); }
+    else { quickStreak=0; }
+    checkChapters();
+    persist();
+  } else {
+    streak++;
+    if(streak>=5) unlock("endless5");
+    if(streak>=15) unlock("endless15");
+  }
+  showWin(stars,matchPct,time);
+}
+function checkChapters(){
+  const done = idx => save.levels[idx] && save.levels[idx].stars>0;
+  const star3 = idx => save.levels[idx] && save.levels[idx].stars>=3;
+  CHAPS.forEach((ch,ci)=>{
+    const idxs = LEVELS.map((l,i)=>l.chap===ch?i:-1).filter(i=>i>=0);
+    if(idxs.every(done)) unlock(["ch1","ch2","ch3","ch4"][ci]);
+    if(idxs.every(star3)) unlock("allperfectch");
+  });
+  if(LEVELS.every((_,i)=>done(i))) unlock("allclear");
+  if(LEVELS.every((_,i)=>star3(i))) unlock("star3all");
+}
+function unlock(id,cond){
+  if(cond && !cond()) return;
+  if(save.ach[id]) return;
+  save.ach[id]=Date.now(); persist();
+  const a=ACHS.find(x=>x[0]===id); if(!a) return;
+  toast("🏆 実績解除: "+a[2]);
+  beep(880,0.15,"triangle",0.12);
+  if(Object.keys(save.ach).length>=18) { save.ach.master=save.ach.master||Date.now(); persist(); }
+}
+
+/* ---- overlays ---- */
+function show(id,on){ document.getElementById(id).classList.toggle("hidden",!on); }
+function hideAll(){ ["titleScreen","lvScreen","achScreen","logScreen","winScreen"].forEach(id=>show(id,false)); }
+function toMenu(){
+  mode="menu"; show("hud",false); show("tools",false); hideAll(); show("titleScreen",true);
+  ctx.clearRect(0,0,W,Hh);
+  renderLvGrid();
+}
+function toast(msg){
+  const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2200);
+}
+function showWin(stars,pct,time){
+  show("winScreen",true);
+  document.getElementById("winStars").textContent = "★★★☆☆☆".slice(3-stars,6-stars).padEnd(3,"☆").slice(0,3);
+  document.getElementById("winStars").textContent = ["★☆☆","★★☆","★★★"][stars-1];
+  document.getElementById("winPct").textContent = pct.toFixed(1);
+  document.getElementById("winTime").textContent = time.toFixed(1);
+  document.getElementById("winTitle").textContent = pct>=98?"パーフェクト！！" : pct>=94?"きれいに一致！" : "一致！";
+  document.getElementById("nextBtn").style.display = (!endless && li>=LEVELS.length-1) ? "none":"inline-block";
+}
+function renderLvGrid(){
+  const g=document.getElementById("lvGrid"); g.innerHTML="";
+  let totStars=0;
+  LEVELS.forEach((lv,i)=>{
+    const rec=save.levels[i];
+    const locked = i>save.unlocked && !(rec);
+    const unlockedNow = i<=save.unlocked || rec;
+    const d=document.createElement("div");
+    d.className="cell"+(unlockedNow?"":" locked")+(rec&&rec.stars?" done":"");
+    d.innerHTML=`<span>${i+1}</span><span class="cs">${rec?["★","★★","★★★"][rec.stars-1]||"":"·"}</span>`;
+    if(unlockedNow) d.onclick=()=>startLevel(i);
+    g.appendChild(d);
+    if(rec) totStars+=rec.stars;
+  });
+  // endless cell
+  const allDone = LEVELS.every((_,i)=>save.levels[i]);
+  const e=document.createElement("div");
+  e.className="cell"+(allDone?"":" locked");
+  e.innerHTML=`<span>∞</span><span class="cs">ENDLESS</span>`;
+  if(allDone) e.onclick=()=>{ streak=0; startLevel(-1); };
+  g.appendChild(e);
+  document.getElementById("lvSummary").textContent = `獲得スター ${totStars} / ${LEVELS.length*3}　クリア ${Object.keys(save.levels).length} / ${LEVELS.length}`;
+}
+function renderAch(){
+  const l=document.getElementById("achList"); l.innerHTML="";
+  const got=Object.keys(save.ach).filter(k=>ACHS.find(a=>a[0]===k)).length;
+  document.getElementById("achCount").textContent=`${got} / ${ACHS.length}`;
+  ACHS.forEach(a=>{
+    const has=!!save.ach[a[0]];
+    const d=document.createElement("div");
+    d.className="ach"+(has?"":" locked");
+    d.innerHTML=`<div class="ic">${a[1]}</div><div><b>${a[2]}</b>${a[3]}</div>`;
+    l.appendChild(d);
+  });
+}
+function renderLog(){
+  document.getElementById("logList").innerHTML = CHANGELOG.map(c=>`<div style="margin-bottom:10px"><b style="color:var(--accent)">${c[0]}</b><br>${c[1]}</div>`).join("");
+}
+
+/* buttons */
+document.getElementById("playBtn").onclick=()=>startLevel(firstUnclear());
+function firstUnclear(){ for(let i=0;i<LEVELS.length;i++) if(!save.levels[i]) return Math.min(i,save.unlocked); return LEVELS.length-1; }
+document.getElementById("lvselBtn").onclick=()=>{ renderLvGrid(); hideAll(); show("lvScreen",true); };
+document.getElementById("achBtn").onclick=()=>{ renderAch(); hideAll(); show("achScreen",true); };
+document.getElementById("logBtn").onclick=()=>{ renderLog(); hideAll(); show("logScreen",true); };
+document.querySelectorAll("[data-close]").forEach(el=>el.onclick=()=>{ hideAll(); if(mode==="menu"){ show("titleScreen",true);} });
+document.getElementById("resetBtn").onclick=resetLevel;
+document.getElementById("menuBtn").onclick=toMenu;
+document.getElementById("hintBtn").onclick=()=>{ usedHint=true; hintPulse=1.2; toast("💡 点線が正解の影のかたち"); };
+document.getElementById("nextBtn").onclick=()=>{ if(endless){ startLevel(-1);} else startLevel(Math.min(li+1,LEVELS.length-1)); };
+document.getElementById("againBtn").onclick=()=>{ if(endless){ streak=Math.max(0,streak); startLevel(-1);} else startLevel(li); };
+document.getElementById("toMenuBtn").onclick=toMenu;
+
+let hintPulse=0;
+
+/* ---- main loop ---- */
+function frame(now){
+  const dt=Math.min(0.05,(now-t0)/1000); t0=now;
+  if(mode==="play"){
+    if(dirty){ computeMatch(); dirty=false; }
+    // subtle bob
+    drawScene();
+    // HUD
+    const p=Math.round(matchPct);
+    document.getElementById("pct").textContent=p;
+    const f=document.getElementById("fill");
+    f.style.width=Math.min(100,matchPct)+"%";
+    f.style.background = matchPct>=94?"var(--good)" : matchPct>=80?"var(--mid)":"var(--bad)";
+    document.getElementById("hudStars").textContent = matchPct>=98?"★★★" : matchPct>=94?"★★☆" : matchPct>=88?"★☆☆":"";
+    if(hintPulse>0){ hintPulse-=dt; }
+    checkWin();
+  }
+  requestAnimationFrame(frame);
+}
+
+resize();
+toMenu();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
